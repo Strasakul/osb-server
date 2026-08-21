@@ -41,6 +41,6 @@ out/
 .vscode/
 
 ### Obsidian ###
-osb/
+/osb/
 
 .env
