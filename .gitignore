@@ -7,7 +7,7 @@ build/
 
 *.log
 
-
+nas_audio_files/
 
 ### STS ###
 .apt_generated
