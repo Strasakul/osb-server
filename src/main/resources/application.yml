@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: soundboard 
+  datasource:
+    url: jdbc:postgresql://localhost:5432/soundboard-db
+    username: root
+    password: root
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+
+storage:
+  location: ./nas_audio_files

@@ -1,0 +1,38 @@
+services:
+  soundboard-db:
+    image: postgres:16-alpine
+    container_name: soundboard-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d soundboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  soundboard-backend:
+    build: .
+    container_name: soundboard-backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://soundboard-db:5432/${DB_NAME}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      STORAGE_LOCATION: /media/sounds
+    volumes:
+      - ./nas_audio_files:/media/sounds
+    depends_on:
+      soundboard-db:
+        condition: service_healthy
+
+
+volumes:
+  pgdata:

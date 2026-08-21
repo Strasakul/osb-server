@@ -1,0 +1,5 @@
+build/
+.gradle/
+.git/
+nas_audio_files/
+*.log
