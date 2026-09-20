@@ -28,29 +28,46 @@ public class SoundController {
     }
 
     @PostMapping
-    public ResponseEntity<UUID> uploadSound(@RequestParam("file") MultipartFile file){
+    public ResponseEntity<Sound> uploadSound(@RequestParam("file") MultipartFile file){
         UUID id = storageService.store(file);
-        return ResponseEntity.status(HttpStatus.CREATED).body(id);
+        Sound sound = soundRepository.findById(id).orElseThrow();
+        return ResponseEntity.status(HttpStatus.CREATED).body(sound);
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Sound> getSoundMetadata(@PathVariable UUID id){
+        return soundRepository.findById(id)
+            .map(ResponseEntity::ok)
+            .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping("/{id}/stream")
     public ResponseEntity<Resource> streamSound(@PathVariable UUID id){
-        
-        Sound sound = soundRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Sound not found in database"));
-
-        Resource resource = storageService.loadResource(sound.getFilePath());
-
-        return ResponseEntity.ok()
-            .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-            .contentType(MediaType.parseMediaType("audio/mpeg"))
-            .body(resource);
-        
+        return soundRepository.findById(id)
+            .map(sound -> {
+                Resource file = storageService.loadResource(sound.getFilePath());
+                return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_TYPE, "audio/mpeg")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + sound.getOriginalFileName() + "\"")
+                    .body(file);
+            })
+            .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping
     public ResponseEntity<List<Sound>> getAllSounds() {
         return ResponseEntity.ok(soundRepository.findAll());
+    }
+
+    @DeleteMapping ("/{id}")
+    public ResponseEntity<Void> deleteSound(@PathVariable UUID id) {
+        return soundRepository.findById(id)
+            .map(sound -> {
+                storageService.delete(sound.getFilePath());
+                soundRepository.delete(sound);
+                return ResponseEntity.noContent().<Void>build();
+            })
+            .orElseGet(() -> ResponseEntity.notFound().build());
     }
    
 }

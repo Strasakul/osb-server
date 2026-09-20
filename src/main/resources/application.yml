@@ -1,14 +1,21 @@
 spring:
   application:
     name: soundboard 
+
   datasource:
     url: jdbc:postgresql://localhost:5432/soundboard-db
     username: root
     password: root
+
   jpa:
     hibernate:
       ddl-auto: update
     show-sql: true
 
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
 storage:
-  location: ./nas_audio_files
+  location: data/sounds

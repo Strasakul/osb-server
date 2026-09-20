@@ -7,9 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
-import java.util.stream.Stream;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
@@ -25,80 +23,59 @@ public class FileSystemStorageService implements StorageService{
     private final Path rootLocation;
     private final SoundRepository soundRepository;
 
-    @Autowired
     public FileSystemStorageService(StorageProperties properties, SoundRepository soundRepository){
-        if(properties.getLocation().trim().length() == 0){
-            throw new StorageException("File upload location can not be Empty.");
-        }
-
         this.rootLocation = Paths.get(properties.getLocation());
         this.soundRepository = soundRepository;
     }
 
-    @Override
+    @Override 
     public void init() {
         try {
             Files.createDirectories(rootLocation);
         } catch (IOException e) {
-            throw new StorageException("Could not initialize storage", e);
+            throw new StorageException("Could not initialize storage directory", e);
         }
     }
 
     @Override
     public UUID store(MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new StorageException("Failed to store empty file.");
+        }
+
+        UUID soundId = UUID.randomUUID();
+        String originalFileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown.mp3";
+        String diskFileName = soundId + ".mp3";
+        Path destinationFile = this.rootLocation.resolve(Paths.get(diskFileName));
+
+        String title = originalFileName.contains(".")
+            ? originalFileName.substring(0, originalFileName.lastIndexOf("."))
+            : originalFileName;
+
         try {
-            if(file.isEmpty()){
-                throw new StorageException("Failed to store empty file.");
-            }
-            UUID soundID = UUID.randomUUID();
-            String soundFilePath = soundID.toString() + ".mp3";
-
-            Path destinationFile = this.rootLocation.resolve(
-                Paths.get(soundFilePath))
-                .normalize().toAbsolutePath();
-            if(! destinationFile.getParent().equals(this.rootLocation.toAbsolutePath())){
-                throw new StorageException("Cannot store file outside current directory.");
-            }
-
             try (InputStream inputStream = file.getInputStream()) {
                 Files.copy(inputStream, destinationFile, StandardCopyOption.REPLACE_EXISTING);
             }
 
-            // Store in Repository
-            Sound newSound = new Sound();
-            newSound.setId(soundID);
-            newSound.setFilePath(soundFilePath);
-            newSound.setTitle(file.getOriginalFilename());
+            Sound sound = new Sound(title, originalFileName, diskFileName);
+            sound.setId(soundId);
+            soundRepository.save(sound);
 
-            soundRepository.save(newSound);
-            
-            return soundID;
-
-        } catch (IOException e) {
-            throw new StorageException("Failed to store file.", e);
+            return soundId;
+        } catch (Exception e) {
+            try {
+                Files.deleteIfExists(destinationFile);
+            } catch (IOException cleanupException) {
+                e.addSuppressed(cleanupException);
+            }
+            throw new StorageException("Failed to store file and metadata.", e);
         }
-    }
-
-    @Override
-    public Stream<Path> loadAll() {
-        try {
-            return Files.walk(this.rootLocation, 1)
-            .filter(path -> !path.equals(this.rootLocation))
-            .map(this.rootLocation::relativize);
-        } catch (IOException e) {
-            throw new StorageException("Failed to read stored files.", e);
-        }
-    }
-
-    @Override
-    public Path load(String filename) {
-        return rootLocation.resolve(filename);
     }
 
     @Override
     public Resource loadResource(String filename) {
         try {
-            Path file = load(filename);
+            Path file = rootLocation.resolve(filename);
             Resource resource = new UrlResource(file.toUri());
             if(resource.exists() || resource.isReadable()){
                 return resource;
@@ -107,6 +84,16 @@ public class FileSystemStorageService implements StorageService{
             }
         } catch (IOException e) {
             throw new StorageFileNotFoundException("Could not read file: " + filename, e);
+        }
+    }
+
+    @Override 
+    public void delete(String filename) {
+        try {
+            Path file = rootLocation.resolve(filename);
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            throw new StorageException("Failed to delete file: " + filename, e);
         }
     }
 

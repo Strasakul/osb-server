@@ -1,23 +1,23 @@
 package com.osb.server;
 
-import static org.easymock.EasyMock.expectLastCall;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.stream.Stream;
-
-import org.easymock.EasyMock;
-import org.easymock.IMocksControl;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -30,12 +30,12 @@ import com.osb.server.storage.StorageProperties;
 public class FileSystemStorageServiceTest {
     
     @Mock
-    SoundRepository soundRepository;
+    private SoundRepository soundRepository;
 
-    FileSystemStorageService storageService;
+    private FileSystemStorageService storageService;
 
     @TempDir
-    Path tempDir;
+    private Path tempDir;
 
     private final StorageProperties storageProperties = new StorageProperties();
     
@@ -46,57 +46,56 @@ public class FileSystemStorageServiceTest {
     }
 
     @Test
-    public void testFileStorage(){
-        MockMultipartFile multipartFile = new MockMultipartFile("file", "test.mp3", "audio/mpeg", "Some Content".getBytes());
-        storageService = new FileSystemStorageService(storageProperties, soundRepository);
+    public void testFileSotrageWritesUuidFilenameToDiskAndSavesMetadata() throws IOException{
+        MockMultipartFile multipartFile = new MockMultipartFile("file", "test.mp3", "audio/mpeg", "Content".getBytes());
 
-        storageService.store(multipartFile);
+        when(soundRepository.save(any(Sound.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        try {
-            Stream<Path> fileStream = Files.list(tempDir);
-            Path file = fileStream.findFirst().get();
-            fileStream.close();
-            assertTrue(Files.exists(file));
-        } catch (IOException e) {
+        UUID assignedUUID = storageService.store(multipartFile);
 
-        }
+        // Verify physical file was written
+        Path expectedFile = tempDir.resolve(assignedUUID + ".mp3");
+        assertTrue(Files.exists(expectedFile));
         
-        Mockito.verify(soundRepository).save(any(Sound.class));
+        // Verify database metadate is correct
+        ArgumentCaptor<Sound> soundCaptor = ArgumentCaptor.forClass(Sound.class);
+        verify(soundRepository).save(soundCaptor.capture());
+
+        Sound savedSound = soundCaptor.getValue();
+        assertEquals("test.mp3", savedSound.getOriginalFileName());
+        assertEquals("test", savedSound.getTitle());
+        assertEquals(assignedUUID + ".mp3", savedSound.getFilePath());
     }
 
-    @Test
-    public void testFileRejection(){
-        byte[] bytes = {};
-        MockMultipartFile multipartFile = new MockMultipartFile("file", "test.mp3", "audio/mpeg", bytes);
+    @Test 
+    public void testStoreDeletesFileWhenDatabaseSaveFails() throws IOException {
+        MockMultipartFile multipartFile = new MockMultipartFile("file", "fail.mp3", "audio/mpeg", "Content".getBytes());
+
+        when(soundRepository.save(any(Sound.class))).thenThrow(new RuntimeException("Database error"));
+
         assertThrows(StorageException.class, () -> storageService.store(multipartFile));
-        Mockito.verifyNoInteractions(soundRepository);
+
+        try (var stream = Files.list(tempDir)) {
+            assertEquals(0, stream.count(), "File should be deleted if database save failed.");
+        }
+    }
+
+    @Test 
+    public void testFileRejectionOnEmptyFile() {
+        MockMultipartFile multipartFile = new MockMultipartFile("file", "empty.mp3", "audio/mpeg", new byte[0]);
+        assertThrows(StorageException.class, () -> storageService.store(multipartFile));
+        verifyNoInteractions(soundRepository);
     }
 
     @Test
-    public void testBadPath(){
-        // path is internaly created with a UUID and can never be outside
-        assertTrue(true);
+    public void testMissingResourceThrowsException() {
+        assertThrows(StorageFileNotFoundException.class, () -> storageService.loadResource("non-existent-uuid.mp3"));
     }
 
-    @Test
-    public void testMissingResourec(){
-        assertThrows(StorageFileNotFoundException.class, () -> storageService.loadResource("non-existant.mp3"));
-    }
-
-    @Test
-    public void deleteSound(){
-        IMocksControl control = EasyMock.createStrictControl();
-        
-        SoundRepository mockRepo = control.createMock(SoundRepository.class);
-        mockRepo.deleteAll();
-        expectLastCall();
-        control.replay();
-        
-        FileSystemStorageService service = new FileSystemStorageService(storageProperties, mockRepo);
-        service.deleteAll();
-
-        control.verify();
-        
+    @Test 
+    public void testDeleteAllClearsRepository() {
+        storageService.deleteAll();
+        verify(soundRepository).deleteAll();
     }
 
 }
